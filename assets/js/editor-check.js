@@ -10,8 +10,21 @@
 		return;
 	}
 
-	var passed = false;      // チェック通過済み（次のクリックは素通し）
-	var checking = false;    // チェック実行中
+	var passedContent = null; // チェック通過時の本文（同じ本文なら再チェックしない）
+	var passedAt = 0;         // チェック通過時刻
+	var checking = false;     // チェック実行中
+
+	// 他プラグイン（本文ガード等）の確認ポップアップを挟んで再送信されても
+	// 再チェックにならないよう、「同じ本文」であれば10分間は通過済みとみなす。
+	// 時間ベース（旧: 3秒）だと、確認ポップアップの操作中に失効して
+	// チェックが何度も再発火し、ポップアップがループする競合があった。
+	var PASS_TTL = 10 * 60 * 1000;
+
+	function recentlyPassed() {
+		return null !== passedContent
+			&& ( Date.now() - passedAt ) < PASS_TTL
+			&& getContent() === passedContent;
+	}
 
 	/* ---------- 本文の取得 ---------- */
 
@@ -296,16 +309,24 @@
 	/* ---------- 保存の続行 ---------- */
 
 	function proceedSave( button ) {
-		passed = true;
-		if ( button && document.body.contains( button ) ) {
+		passedContent = getContent();
+		passedAt = Date.now();
+
+		// WP本体が送信開始時に無効化したボタン類を戻す（戻さないと
+		// 直前にブロックされた送信の名残でクリックが握り潰される）。
+		if ( window.jQuery ) {
+			jQuery( document ).trigger( 'autosave-enable-buttons' );
+		}
+
+		if ( button && document.body.contains( button ) && ! button.disabled ) {
 			button.click();
+		} else if ( button && button.form && button.form.requestSubmit ) {
+			// ボタンが他プラグインに無効化されている場合は submit イベント経由で
+			// 送信を試み、ブロックしている側に案内（エラー表示）を出させる。
+			button.form.requestSubmit( button );
 		} else if ( window.wp && wp.data && wp.data.dispatch( 'core/editor' ) ) {
 			wp.data.dispatch( 'core/editor' ).savePost();
 		}
-		// 少し後にフラグを戻す（次回の更新時は再チェック）。
-		setTimeout( function () {
-			passed = false;
-		}, 3000 );
 	}
 
 	/* ---------- チェック実行 ---------- */
@@ -442,7 +463,7 @@
 		if ( ! lmcConfig.blockOnError ) {
 			return;
 		}
-		if ( passed || checking ) {
+		if ( checking || recentlyPassed() ) {
 			return;
 		}
 
@@ -462,7 +483,7 @@
 		if ( ! lmcConfig.blockOnError ) {
 			return;
 		}
-		if ( passed || checking ) {
+		if ( checking || recentlyPassed() ) {
 			return;
 		}
 
