@@ -54,16 +54,9 @@ class LMC_Notifier {
 					$by_post[ $post_id ] = array( 'title' => $issue['post_title'], 'lines' => array() );
 				}
 
-				$labels   = array();
-				$is_error = false;
-				foreach ( $issue['problems'] as $problem ) {
-					$labels[] = self::short_label( $problem );
-					if ( 'error' === $problem['severity'] ) {
-						$is_error = true;
-					}
-				}
-				$mark = $is_error ? '❌' : '⚠️';
-				$by_post[ $post_id ]['lines'][] = $mark . ' ' . implode( '・', array_unique( $labels ) ) . "\n　" . $issue['url'];
+				$summary = self::issue_labels( $issue );
+				$mark    = $summary['is_error'] ? '❌' : '⚠️';
+				$by_post[ $post_id ]['lines'][] = $mark . ' ' . implode( '・', $summary['labels'] ) . "\n　" . $issue['url'];
 				$shown++;
 			}
 
@@ -86,6 +79,29 @@ class LMC_Notifier {
 		}
 
 		self::send( $body );
+	}
+
+	/**
+	 * 問題1件（1リンク）分の短い原因ラベル一覧と、エラーを含むかどうか。
+	 * サイト自身の通知と、Mac側の週次通知（REST: scan-results）で共通に使う。
+	 *
+	 * @param array $issue problems[] を持つ問題1件。
+	 * @return array{labels: string[], is_error: bool}
+	 */
+	public static function issue_labels( $issue ) {
+		$labels   = array();
+		$is_error = false;
+		foreach ( (array) ( $issue['problems'] ?? array() ) as $problem ) {
+			$labels[] = self::short_label( $problem );
+			if ( 'error' === ( $problem['severity'] ?? '' ) ) {
+				$is_error = true;
+			}
+		}
+
+		return array(
+			'labels'   => array_values( array_unique( $labels ) ),
+			'is_error' => $is_error,
+		);
 	}
 
 	/**

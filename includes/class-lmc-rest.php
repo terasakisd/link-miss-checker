@@ -50,6 +50,15 @@ class LMC_Rest {
 			'callback'            => array( __CLASS__, 'handle_browser_targets' ),
 		) );
 
+		// 週次巡回の最新結果（管理画面「リンク巡回結果」と同じ内容）。
+		// Mac側の週次通知が全サイト分を取得し、まとめてChatworkへ通知する。
+		// 公開記事に載っているリンクの情報なので公開可（エラーの生メッセージは返さない）。
+		register_rest_route( 'lmc/v1', '/scan-results', array(
+			'methods'             => 'GET',
+			'permission_callback' => '__return_true',
+			'callback'            => array( __CLASS__, 'handle_scan_results' ),
+		) );
+
 		register_rest_route( 'lmc/v1', '/check', array(
 			'methods'             => 'POST',
 			'callback'            => array( __CLASS__, 'handle_check' ),
@@ -123,6 +132,43 @@ class LMC_Rest {
 		return rest_ensure_response( array(
 			'site'    => get_bloginfo( 'name' ),
 			'targets' => $list,
+		) );
+	}
+
+	/**
+	 * 週次巡回の最新結果を返す。
+	 * site_notifies=true のサイトは自分でChatworkへ通知済みなので、Mac側は重複通知しない。
+	 */
+	public static function handle_scan_results() {
+		$results     = get_option( LMC_Cron::OPTION_RESULTS, null );
+		$finished_at = '';
+		$finished_ts = 0;
+		$total_posts = 0;
+		$issues      = array();
+
+		if ( is_array( $results ) && ! empty( $results['finished_at'] ) ) {
+			$finished_at = (string) $results['finished_at'];
+			$finished_ts = (int) strtotime( get_gmt_from_date( $finished_at ) . ' UTC' );
+			$total_posts = (int) ( $results['total_posts'] ?? 0 );
+
+			foreach ( (array) ( $results['issues'] ?? array() ) as $issue ) {
+				$summary  = LMC_Notifier::issue_labels( $issue );
+				$issues[] = array(
+					'post_title' => (string) ( $issue['post_title'] ?? '' ),
+					'url'        => (string) ( $issue['url'] ?? '' ),
+					'labels'     => $summary['labels'],
+					'is_error'   => $summary['is_error'],
+				);
+			}
+		}
+
+		return rest_ensure_response( array(
+			'site'          => get_bloginfo( 'name' ),
+			'finished_at'   => $finished_at,
+			'finished_ts'   => $finished_ts,
+			'total_posts'   => $total_posts,
+			'site_notifies' => ( 'chatwork' === LMC_Settings::get( 'notify_service' ) ),
+			'issues'        => $issues,
 		) );
 	}
 
