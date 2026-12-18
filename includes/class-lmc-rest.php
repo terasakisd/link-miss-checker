@@ -3,8 +3,12 @@
  * エディタの「更新前チェック」用 REST API。
  *
  * POST /wp-json/lmc/v1/check
- *   body: { post_id: number, content: string }
- *   return: { links: number, issues: [...], has_error: bool, checked_at: string }
+ *   body: { post_id: number, content: string, link_offset?: number, relay?: bool, relay_job?: string }
+ *   return: { links: number, issues: [...], has_error: bool, next_offset: number|null, checked_at: string }
+ *
+ * relay は「WPxAI で確かめる」に対応したエディタJSが付ける印。付いていて、設定が
+ * 「WPxAI で確かめる」のときだけ、アクセス確認を取り次ぎに任せる（LMC_Relay）。
+ * 古いエディタJS（更新前から開いたままの編集画面）には、これまでどおりこのサーバーで確かめて返す。
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -33,12 +37,14 @@ class LMC_Rest {
 		$post_id = isset( $_POST['post_id'] ) ? (int) $_POST['post_id'] : 0;
 		$content = isset( $_POST['content'] ) ? (string) wp_unslash( $_POST['content'] ) : '';
 		$offset  = isset( $_POST['link_offset'] ) ? max( 0, (int) $_POST['link_offset'] ) : 0;
+		$relay   = ! empty( $_POST['relay'] );
+		$job     = isset( $_POST['relay_job'] ) ? sanitize_key( wp_unslash( $_POST['relay_job'] ) ) : '';
 
 		if ( $post_id && ! current_user_can( 'edit_post', $post_id ) ) {
 			wp_send_json( array( 'error' => '権限がありません' ), 403 );
 		}
 
-		wp_send_json( self::run_check( $post_id, $content, $offset ) );
+		wp_send_json( self::run_check( $post_id, $content, $offset, $relay, $job ) );
 	}
 
 	public static function register_routes() {
@@ -80,6 +86,16 @@ class LMC_Rest {
 					'type'     => 'integer',
 					'required' => false,
 					'default'  => 0,
+				),
+				'relay' => array(
+					'type'     => 'boolean',
+					'required' => false,
+					'default'  => false,
+				),
+				'relay_job' => array(
+					'type'     => 'string',
+					'required' => false,
+					'default'  => '',
 				),
 			),
 		) );
@@ -184,7 +200,10 @@ class LMC_Rest {
 			return new WP_Error( 'lmc_forbidden', '権限がありません', array( 'status' => 403 ) );
 		}
 
-		return rest_ensure_response( self::run_check( $post_id, $content, $offset ) );
+		$relay = (bool) $request->get_param( 'relay' );
+		$job   = sanitize_key( (string) $request->get_param( 'relay_job' ) );
+
+		return rest_ensure_response( self::run_check( $post_id, $content, $offset, $relay, $job ) );
 	}
 
 	/**
@@ -193,9 +212,11 @@ class LMC_Rest {
 	 * @param int    $post_id 投稿ID。
 	 * @param string $content 本文HTML（空なら保存済み本文を使用）。
 	 * @param int    $offset  チェックを開始するリンク位置（分割チェックの再開用）。
-	 * @return array links / issues / has_error / next_offset / checked_at
+	 * @param bool   $relay   エディタJSが「WPxAI で確かめる」に対応しているか。
+	 * @param string $job     取り次ぎの結果待ちの番号（結果待ちの続きのリクエストのとき）。
+	 * @return array links / issues / has_error / next_offset / checked_at（結果待ちの間は relay も）
 	 */
-	public static function run_check( $post_id, $content, $offset = 0 ) {
+	public static function run_check( $post_id, $content, $offset = 0, $relay = false, $job = '' ) {
 		// 本文が送られてこなければ保存済みの本文を使う。
 		if ( '' === $content && $post_id ) {
 			$post = get_post( $post_id );
@@ -212,10 +233,23 @@ class LMC_Rest {
 		// link_offset を渡すと分割チェックモードになり、時間内に終わらない場合は
 		// next_offset（続きの開始位置）が返る。エディタ側がそれを受けて続きを
 		// 自動リクエストするため、リンクが何本あっても全リンク必ずチェックされる。
-		$result = LMC_Checker::check_content( $content, array(
-			'post_id'     => $post_id,
-			'link_offset' => $offset,
-		) );
+		//
+		// 「WPxAI で確かめる」のときは、アクセス確認を取り次ぎに任せる。最初のリクエスト（offset=0）で
+		// 預け、以降は結果待ちの番号（relay_job）つきのリクエストで結果を取りに行く。
+		// 取り次ぎが「各サイトのサーバーで確かめる」と指示しているときは null が返り、従来の検査になる。
+		$result = null;
+		if ( $relay && LMC_Relay::enabled() && ( '' !== $job || 0 === $offset ) ) {
+			$result = LMC_Relay::check( $post_id, $content, $offset, $job );
+			if ( isset( $result['error'] ) ) {
+				return array( 'error' => $result['error'] );
+			}
+		}
+		if ( null === $result ) {
+			$result = LMC_Checker::check_content( $content, array(
+				'post_id'     => $post_id,
+				'link_offset' => $offset,
+			) );
+		}
 
 		$has_error = false;
 		foreach ( $result['issues'] as $issue ) {
@@ -239,6 +273,10 @@ class LMC_Rest {
 			'next_offset' => $next_offset,
 			'checked_at'  => current_time( 'mysql' ),
 		);
+		if ( isset( $result['relay'] ) ) {
+			// 取り次ぎの結果待ち。エディタは relay.wait ミリ秒後に、relay.job を付けて続きを頼む。
+			$response['relay'] = $result['relay'];
+		}
 
 		// 最終チェック結果を投稿メタに記録（監査用。チェック完了時のみ）。
 		if ( $post_id && null === $next_offset ) {

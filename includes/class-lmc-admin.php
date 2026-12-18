@@ -66,6 +66,8 @@ class LMC_Admin {
 			'falseErrorNonce' => wp_create_nonce( 'lmc_false_error' ),
 			'postId'       => (int) get_the_ID(),
 			'blockOnError' => (bool) LMC_Settings::get( 'block_on_error' ),
+			// 「WPxAI で確かめる」: アクセス確認を取り次ぎに任せ、結果を数秒おきに取りに行く。
+			'relay'        => LMC_Relay::enabled(),
 		) );
 	}
 

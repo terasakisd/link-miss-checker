@@ -23,6 +23,8 @@ class LMC_Settings {
 			'scan_scope'           => 'ad_only', // ad_only | all（週次巡回の対象）
 			'timeout'              => 10,
 			'block_on_error'       => 1,
+			'http_check_mode'      => 'wpxai', // wpxai | server（リンクが開けるかを、どこで確かめるか）
+			'relay_url'            => '',      // 空なら既定の取り次ぎ（LMC_Relay::DEFAULT_URL）
 			'exclude_patterns'     => '',
 			'browser_check_patterns' => '',
 			'detect_js_links'      => 1,
@@ -133,6 +135,14 @@ class LMC_Settings {
 		$out['scan_scope']      = in_array( $input['scan_scope'] ?? 'ad_only', array( 'ad_only', 'all' ), true ) ? $input['scan_scope'] : 'ad_only';
 		$out['timeout']         = max( 3, min( 30, (int) ( $input['timeout'] ?? 10 ) ) );
 		$out['block_on_error']  = empty( $input['block_on_error'] ) ? 0 : 1;
+		$out['http_check_mode'] = ( 'server' === ( $input['http_check_mode'] ?? 'wpxai' ) ) ? 'server' : 'wpxai';
+		$relay_url              = trim( (string) ( $input['relay_url'] ?? '' ) );
+		$out['relay_url']       = LMC_Relay::clean_url( $relay_url );
+		if ( '' !== $relay_url && '' === $out['relay_url'] ) {
+			add_settings_error( self::OPTION_KEY, 'lmc_relay_url', '取り次ぎのURLは https:// で始まるURLを入力してください。' );
+		}
+		// 取り次ぎの設定を変えたら、覚えている札と指示は捨てる（次の更新からすぐ反映）。
+		LMC_Relay::reset();
 		$out['exclude_patterns'] = sanitize_textarea_field( $input['exclude_patterns'] ?? '' );
 		$out['browser_check_patterns'] = sanitize_textarea_field( $input['browser_check_patterns'] ?? '' );
 		$out['detect_js_links'] = empty( $input['detect_js_links'] ) ? 0 : 1;
@@ -165,16 +175,69 @@ class LMC_Settings {
 		<?php
 	}
 
+	/**
+	 * 取り次ぎの状態（最後の成功・最後の失敗と理由・取り次ぎの指示）を出力。
+	 * 取り次ぎが使えなくても保存は止めないので、使えなかったことはここでだけ分かる。
+	 */
+	private static function render_relay_status() {
+		$status = LMC_Relay::status();
+		$format = 'Y-m-d H:i';
+		$lines  = array();
+
+		// 取り次ぎの指示で、いまどう確かめているか。
+		$unlisted = ( 'not_allowed' === $status['paused_why'] );
+		$told     = '';
+		if ( '' !== $status['paused'] ) {
+			$told = ( $unlisted ? 'このサイトは、取り次ぎに登録されていません。' : '取り次ぎが受け付けを止めています。' )
+				. ( 'server' === $status['paused'] ? 'このサーバーで確かめています' : '形の誤りだけを確かめています' )
+				. '（' . wp_date( $format, (int) $status['paused_at'] ) . ' から）';
+		}
+		if ( $status['ok_at'] ) {
+			$lines[] = '最後の成功: ' . wp_date( $format, (int) $status['ok_at'] );
+		}
+		// いちばん新しい出来事が失敗なら、失敗の行を目立たせる。
+		$failing = $status['fail_at'] && (int) $status['fail_at'] >= (int) $status['ok_at'] && '' === $status['paused'];
+		$failure = $status['fail_at'] ? '最後の失敗: ' . wp_date( $format, (int) $status['fail_at'] ) . '（' . LMC_Relay::reason_text( $status['fail_reason'], $status['fail_http'] ) . '）' : '';
+		if ( ! $lines && '' === $failure && '' === $told ) {
+			$lines[] = 'まだ使われていません';
+		}
+		?>
+		<span class="lmc-relay-status">
+			<?php if ( '' !== $told ) : ?>
+				<span<?php echo $unlisted ? ' class="lmc-relay-status-failing"' : ''; ?>><?php echo esc_html( $told ); ?></span>
+			<?php endif; ?>
+			<?php foreach ( $lines as $line ) : ?>
+				<span><?php echo esc_html( $line ); ?></span>
+			<?php endforeach; ?>
+			<?php if ( '' !== $failure ) : ?>
+				<span<?php echo $failing ? ' class="lmc-relay-status-failing"' : ''; ?>><?php echo esc_html( $failure ); ?></span>
+			<?php endif; ?>
+		</span>
+		<a href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=lmc_relay_test' ), 'lmc_relay_test' ) ); ?>" class="button lmc-relay-test">接続を確認</a>
+		<?php
+	}
+
 	public static function render_page() {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
 		$s = self::get();
 		$k = self::OPTION_KEY;
+		$relay_notice = isset( $_GET['lmc_relay'] ) ? sanitize_key( $_GET['lmc_relay'] ) : '';
 		?>
 		<div class="wrap lmc-settings-wrap">
 			<h1>リンクミス発見ツール</h1>
 			<p class="lmc-sub">記事内のリンクを自動チェックし、問題があれば更新を止めて通知します。</p>
+			<?php if ( 'ok' === $relay_notice ) : ?>
+				<div class="notice notice-success is-dismissible"><p>取り次ぎに接続できました。</p></div>
+			<?php elseif ( 'paused' === $relay_notice ) : ?>
+				<div class="notice notice-info is-dismissible"><p>取り次ぎに接続できました。取り次ぎは、受け付けを止めています。</p></div>
+			<?php elseif ( 'unlisted' === $relay_notice ) : ?>
+				<div class="notice notice-warning is-dismissible"><p>このサイトは、取り次ぎに登録されていません。このサーバーで確かめます。</p></div>
+			<?php elseif ( 'failed' === $relay_notice ) : ?>
+				<?php $relay_status = LMC_Relay::status(); ?>
+				<div class="notice notice-error is-dismissible"><p><?php echo esc_html( LMC_Relay::reason_text( $relay_status['fail_reason'], $relay_status['fail_http'] ) ); ?></p></div>
+			<?php endif; ?>
 			<form method="post" action="options.php">
 				<?php settings_fields( 'lmc_settings_group' ); ?>
 				<div class="lmc-cards">
@@ -182,6 +245,30 @@ class LMC_Settings {
 					<section class="lmc-card">
 						<h2>更新前チェック</h2>
 						<div class="lmc-field"><?php self::toggle( 'block_on_error', 'エラー時に更新を止める', $s['block_on_error'] ); ?></div>
+						<div class="lmc-field">
+							<span class="lmc-field-label">リンクが開けるかの確認</span>
+							<span class="lmc-radios">
+								<label><input type="radio" name="<?php echo esc_attr( $k ); ?>[http_check_mode]" value="wpxai" <?php checked( $s['http_check_mode'], 'wpxai' ); ?>> WPxAI で確かめる</label>
+								<label><input type="radio" name="<?php echo esc_attr( $k ); ?>[http_check_mode]" value="server" <?php checked( $s['http_check_mode'], 'server' ); ?>> このサーバーで確かめる</label>
+							</span>
+						</div>
+						<div class="lmc-field lmc-field-block">
+							<span class="lmc-field-label">取り次ぎのURL</span>
+							<?php if ( LMC_Relay::url_locked() ) : ?>
+								<input type="url" value="<?php echo esc_attr( LMC_Relay::url() ); ?>" disabled>
+								<input type="hidden" name="<?php echo esc_attr( $k ); ?>[relay_url]" value="<?php echo esc_attr( $s['relay_url'] ); ?>">
+								<span class="lmc-hint">wp-config.php の LMC_RELAY_URL で指定されています。</span>
+							<?php else : ?>
+								<input type="url" name="<?php echo esc_attr( $k ); ?>[relay_url]" value="<?php echo esc_attr( $s['relay_url'] ); ?>" placeholder="<?php echo esc_attr( LMC_Relay::DEFAULT_URL ); ?>">
+								<span class="lmc-hint">空のときは、既定の取り次ぎを使います。</span>
+							<?php endif; ?>
+						</div>
+						<?php if ( 'wpxai' === $s['http_check_mode'] ) : ?>
+							<div class="lmc-field lmc-field-block">
+								<span class="lmc-field-label">取り次ぎの状態</span>
+								<?php self::render_relay_status(); ?>
+							</div>
+						<?php endif; ?>
 						<div class="lmc-field">
 							<span class="lmc-field-label">タイムアウト</span>
 							<span><input type="number" min="3" max="30" name="<?php echo esc_attr( $k ); ?>[timeout]" value="<?php echo esc_attr( $s['timeout'] ); ?>" class="lmc-num"> 秒</span>

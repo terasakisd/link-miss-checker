@@ -868,6 +868,9 @@ class LMC_Checker {
 	 *
 	 * @param string $content 本文HTML。
 	 * @param array  $options check_http / check_title / ad_only。
+	 *                        collect_http を true にすると（check_http => false と一緒に使う）、
+	 *                        アクセス確認が必要なリンクを issues に入れず、http_links に分けて返す
+	 *                        （「WPxAI で確かめる」用。アクセス確認の結果は LMC_Relay が後から合わせる）。
 	 * @return array{links: int, issues: array[]} issuesの各要素: url, anchor_text, heading, problems[]
 	 */
 	public static function check_content( $content, $options = array() ) {
@@ -1003,6 +1006,8 @@ class LMC_Checker {
 		$http_checking = ! isset( $options['check_http'] ) || $options['check_http'];
 		$next_offset   = null;
 		$did_check     = 0;
+		$collecting    = ! $http_checking && ! empty( $options['collect_http'] );
+		$http_links    = array();
 
 		foreach ( $slice as $i => $link ) {
 			$cache_key = $link['url'] . '|' . $link['heading'];
@@ -1037,6 +1042,17 @@ class LMC_Checker {
 				$did_check++;
 			}
 
+			// アクセス確認を外（取り次ぎ）に任せるリンクは、形の検査の結果を付けて別に返す。
+			if ( $collecting && self::needs_http( $link['url'], $problems ) ) {
+				$http_links[] = array(
+					'url'         => $link['url'],
+					'anchor_text' => $link['anchor_text'],
+					'heading'     => $link['heading'],
+					'problems'    => $problems,
+				);
+				continue;
+			}
+
 			if ( $problems ) {
 				$results[] = array(
 					'url'         => $link['url'],
@@ -1058,12 +1074,33 @@ class LMC_Checker {
 			$truncated = ( null !== $next_offset );
 		}
 
-		return array(
+		$result = array(
 			'links'       => $total + count( $browser_links ) + count( $button_issues ),
 			'issues'      => $results,
 			'truncated'   => $truncated,
 			'next_offset' => $next_offset,
 		);
+		if ( $collecting ) {
+			$result['http_links'] = $http_links;
+		}
+		return $result;
+	}
+
+	/**
+	 * アクセスして確かめる対象のリンクか（check_link が実アクセスする条件と同じ）。
+	 *
+	 * @param string  $url      リンクのURL。
+	 * @param array[] $problems 形の検査（check_http => false）で見つかった問題。
+	 */
+	public static function needs_http( $url, $problems ) {
+		foreach ( $problems as $problem ) {
+			// 形式が壊れている、または内部リンクとして問題が確定しているものはアクセスしない。
+			if ( in_array( $problem['code'], array( 'invalid_url', 'broken_markup', 'internal_not_public', 'old_slug' ), true ) ) {
+				return false;
+			}
+		}
+		$internal = self::check_internal_slug( $url );
+		return ! $internal['is_internal_ok'];
 	}
 
 	/**

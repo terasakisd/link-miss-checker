@@ -3,7 +3,7 @@
  * Plugin Name: リンクミス発見ツール
  * Plugin URI:  https://github.com/terasakisd/link-miss-checker
  * Description: 記事更新前にリンク切れ・末尾欠け・パラメータ重複・旧スラッグ・商品名不一致を自動チェックし、問題があれば更新を止めます。週1回の全記事巡回とチャット通知も行います。
- * Version:     1.30.1
+ * Version:     1.31.0
  * Author:      Mikuru Terasaki
  * License:     GPL-2.0-or-later
  * Text Domain: link-miss-checker
@@ -25,7 +25,7 @@ if ( version_compare( PHP_VERSION, '7.4', '<' ) ) {
 	return;
 }
 
-define( 'LMC_VERSION', '1.30.1' );
+define( 'LMC_VERSION', '1.31.0' );
 define( 'LMC_PLUGIN_FILE', __FILE__ );
 define( 'LMC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'LMC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -34,6 +34,7 @@ require_once LMC_PLUGIN_DIR . 'includes/class-lmc-settings.php';
 require_once LMC_PLUGIN_DIR . 'includes/class-lmc-extractor.php';
 require_once LMC_PLUGIN_DIR . 'includes/class-lmc-js-links.php';
 require_once LMC_PLUGIN_DIR . 'includes/class-lmc-checker.php';
+require_once LMC_PLUGIN_DIR . 'includes/class-lmc-relay.php';
 require_once LMC_PLUGIN_DIR . 'includes/class-lmc-rest.php';
 require_once LMC_PLUGIN_DIR . 'includes/class-lmc-cron.php';
 require_once LMC_PLUGIN_DIR . 'includes/class-lmc-notifier.php';
@@ -58,6 +59,7 @@ final class Link_Miss_Checker {
 	private function __construct() {
 		LMC_Settings::init();
 		LMC_Rest::init();
+		LMC_Relay::init();
 		LMC_Cron::init();
 		LMC_Admin::init();
 		LMC_Updater::init();

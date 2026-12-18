@@ -505,6 +505,30 @@
 	border-color: #c3c4c7;
 }
 
+.lmc-field-block input[type="url"] {
+	width: 100%;
+	max-width: 480px;
+	border-radius: 6px;
+	border-color: #c3c4c7;
+}
+
+/* 取り次ぎの状態（「WPxAI で確かめる」のとき） */
+.lmc-relay-status {
+	display: block;
+	margin-bottom: 8px;
+	font-size: 13px;
+	line-height: 1.7;
+	color: #1d2327;
+}
+
+.lmc-relay-status span {
+	display: block;
+}
+
+.lmc-relay-status .lmc-relay-status-failing {
+	color: #b32d2e;
+}
+
 .lmc-field .lmc-num {
 	width: 70px;
 	border-radius: 6px;

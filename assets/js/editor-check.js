@@ -332,13 +332,17 @@
 	/* ---------- チェック実行 ---------- */
 
 	// admin-ajax.php 経由のチェック（REST APIがWAF等でブロックされるサイト用）
-	function runCheckViaAjax( content, offset ) {
+	function runCheckViaAjax( content, offset, relayJob ) {
 		var form = new FormData();
 		form.append( 'action', 'lmc_check' );
 		form.append( 'nonce', lmcConfig.ajaxNonce );
 		form.append( 'post_id', lmcConfig.postId );
 		form.append( 'content', content );
 		form.append( 'link_offset', offset || 0 );
+		if ( lmcConfig.relay ) {
+			form.append( 'relay', '1' );
+			form.append( 'relay_job', relayJob || '' );
+		}
 
 		return fetch( lmcConfig.ajaxUrl, {
 			method: 'POST',
@@ -353,7 +357,7 @@
 	}
 
 	// REST API 経由のチェック。
-	function runCheckViaRest( content, offset ) {
+	function runCheckViaRest( content, offset, relayJob ) {
 		return fetch( lmcConfig.restUrl, {
 			method: 'POST',
 			headers: {
@@ -364,7 +368,10 @@
 			body: JSON.stringify( {
 				post_id: lmcConfig.postId,
 				content: content,
-				link_offset: offset || 0
+				link_offset: offset || 0,
+				// 「WPxAI で確かめる」: アクセス確認を取り次ぎに任せる（relay_job は結果待ちの番号）。
+				relay: !! lmcConfig.relay,
+				relay_job: relayJob || ''
 			} )
 		} ).then( function ( res ) {
 			if ( ! res.ok ) {
@@ -384,6 +391,10 @@
 
 	// サーバーは時間内に終わらない場合 next_offset（続きの開始位置）を返す。
 	// その場合は続きを自動でリクエストし、全リンクのチェックが終わるまで繰り返す。
+	//
+	// 「WPxAI で確かめる」のときは、同じ仕組みで取り次ぎの結果を待つ。サーバーは結果待ちの間
+	// relay（job=結果待ちの番号、wait=次に聞くまでのミリ秒）を返すので、少し待ってから続きを頼む
+	// （サーバーの1回のリクエストを長く握らないため）。待ち時間の上限はサーバーが決める。
 	function runCheck( retryButton ) {
 		if ( checking ) {
 			return;
@@ -403,9 +414,9 @@
 			showResults( merged, retryButton );
 		}
 
-		function step( offset ) {
+		function step( offset, relayJob ) {
 			rounds++;
-			var request = useAjax ? runCheckViaAjax( content, offset ) : runCheckViaRest( content, offset );
+			var request = useAjax ? runCheckViaAjax( content, offset, relayJob ) : runCheckViaRest( content, offset, relayJob );
 
 			request
 				.then( function ( data ) {
@@ -417,6 +428,14 @@
 					merged.has_error = merged.has_error || !! data.has_error;
 
 					var hasNext = ( typeof data.next_offset === 'number' ) && data.next_offset > offset;
+					if ( hasNext && data.relay && rounds < MAX_ROUNDS ) {
+						// 取り次ぎの結果待ち。数秒おいてから結果を取りに行く。
+						updateSpinnerProgress( data.relay.done, data.relay.total );
+						setTimeout( function () {
+							step( data.next_offset, data.relay.job );
+						}, Math.max( 500, parseInt( data.relay.wait, 10 ) || 2000 ) );
+						return;
+					}
 					if ( hasNext && rounds < MAX_ROUNDS ) {
 						updateSpinnerProgress( data.next_offset, data.links );
 						step( data.next_offset );
@@ -432,7 +451,7 @@
 					// 同じ位置から admin-ajax 経由に切り替えてもう一度だけ試す。
 					if ( ! useAjax ) {
 						useAjax = true;
-						step( offset );
+						step( offset, relayJob );
 						return;
 					}
 					checking = false;
