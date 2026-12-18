@@ -104,7 +104,10 @@ class LMC_Rest {
 
 		$patterns = LMC_Settings::browser_check_patterns();
 		if ( ! in_array( $host, $patterns, true ) ) {
-			$settings = get_option( LMC_Settings::OPTION_KEY, array() );
+			// 保存済みの値に既定値を補ったものを土台にする。保存済みの配列だけを書き戻すと、
+			// 欠けているキー（設定を一度も保存していないサイトでは全部）が「オフ」として保存され、
+			// 「エラー時に更新を止める」まで切れてしまう。
+			$settings = LMC_Settings::get();
 			$current  = trim( (string) ( $settings['browser_check_patterns'] ?? '' ) );
 			$settings['browser_check_patterns'] = trim( $current . "\n" . $host );
 			update_option( LMC_Settings::OPTION_KEY, $settings );
