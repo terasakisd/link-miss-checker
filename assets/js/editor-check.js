@@ -477,6 +477,25 @@
 		runCheck( button );
 	}, true ); // capture段階で横取り
 
+	// クラシックエディタ: この送信が「公開/更新」にならない保存（下書き保存など）か。
+	//
+	// 以前は、どのボタンからの送信でもチェックし、通過後に #publish（公開）を押し直していたため、
+	// 「下書きとして保存」やタイトル欄のEnterで、下書きの記事が公開されてしまっていた。
+	//  - 「下書きとして保存」「レビュー待ちとして保存」（#save-post）は、常に下書き側の保存。
+	//  - タイトル欄のEnter等（本体の隠しボタン #save が送信元になる）は、記事の今の状態のまま
+	//    保存される。公開済み（公開・予約・非公開）の記事では「更新」と同じなのでチェックする。
+	function isDraftSave( form, submitter ) {
+		if ( submitter && 'publish' === submitter.id ) {
+			return false;
+		}
+		if ( submitter && 'save-post' === submitter.id ) {
+			return true;
+		}
+		var original = form.querySelector( '#original_post_status' );
+		var status   = original ? original.value : '';
+		return -1 === [ 'publish', 'future', 'private' ].indexOf( status );
+	}
+
 	// クラシックエディタ: タイトル欄でのEnterキー等、ボタンを経由しない
 	// フォーム送信もチェックを通す。
 	document.addEventListener( 'submit', function ( event ) {
@@ -492,9 +511,28 @@
 			return;
 		}
 
+		// プレビュー（本体が wp-preview に値を入れてから送信する）は保存ではないので通す。
+		var preview = form.querySelector( '#wp-preview' );
+		if ( preview && preview.value ) {
+			return;
+		}
+
+		// 送信元のボタン（古いブラウザでは submitter がないので、フォーカス中のボタンで代用）。
+		var submitter = event.submitter || null;
+		if ( ! submitter && document.activeElement && document.activeElement.form === form
+			&& /^(submit|image)$/i.test( document.activeElement.type || '' ) ) {
+			submitter = document.activeElement;
+		}
+
+		// 下書き保存はチェックせずに通す（公開/更新のときだけチェックする）。
+		if ( isDraftSave( form, submitter ) ) {
+			return;
+		}
+
 		event.preventDefault();
 		event.stopImmediatePropagation();
-		runCheck( document.getElementById( 'publish' ) );
+		// チェック通過後は、送信元と同じボタンで送信し直す（公開ボタンに差し替えない）。
+		runCheck( submitter || document.getElementById( 'publish' ) );
 	}, true );
 
 } )();
