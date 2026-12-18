@@ -478,9 +478,10 @@ class LMC_Checker {
 	 *
 	 * @param string[] $urls             取得対象のURL（http/https・絶対のみ）。
 	 * @param float    $budget           時間予算（秒）。0なら自動。
-	 * @param bool     $leave_unresolved trueなら時間切れで取得できなかったURLを
-	 *                                   キャッシュせず $prefetch_unresolved に記録する
-	 *                                   （分割チェックで次のリクエストに回すため）。
+	 * @param bool     $leave_unresolved 互換のために残している引数（現在は使わない）。
+	 *                                   時間切れで取得できなかったURLは、常にキャッシュせず
+	 *                                   $prefetch_unresolved に記録する。分割チェックでは次の
+	 *                                   リクエストに回し、それ以外（週次巡回など）では静的チェックのみにする。
 	 */
 	public static function prefetch_many( $urls, $budget = 0, $leave_unresolved = false ) {
 		self::$prefetch_truncated  = false;
@@ -600,9 +601,11 @@ class LMC_Checker {
 		// 結果をキャッシュへ。
 		foreach ( $state as $ou => $st ) {
 			if ( null === $st['result'] ) {
-				// 時間切れで取得できなかったURL。分割チェック時はキャッシュせず
-				// 「未解決」として記録し、次のリクエストで必ず再チェックする。
-				if ( $leave_unresolved && self::$prefetch_truncated ) {
+				// 時間切れで取得できなかったURL。キャッシュせず「未解決」として記録する。
+				// （以前は分割チェック以外ではステータス0の結果をキャッシュしていたため、
+				//  取得できなかったリンクが「問題なし」と判定され、末尾欠けの疑いまで
+				//  取り消されていた。週次巡回や他プラグインからの呼び出しで見逃しになる）
+				if ( self::$prefetch_truncated ) {
 					self::$prefetch_unresolved[ $ou ] = true;
 					continue;
 				}
@@ -1021,8 +1024,11 @@ class LMC_Checker {
 						$next_offset = $offset + $i;
 						break;
 					}
-				} elseif ( ( microtime( true ) - $started ) > $budget ) {
+				} elseif ( ( microtime( true ) - $started ) > $budget
+					|| ( $needs_fetch && isset( self::$prefetch_unresolved[ $link['url'] ] ) ) ) {
 					// 従来動作（週次巡回など）: 予算超過後はHTTPアクセスを行わない（静的チェックのみ）。
+					// 並列取得が時間切れで取得できなかったリンクも同じ扱い（ここで1件ずつ取り直すと
+					// 時間予算を超えるため）。アクセス未確認なので、末尾欠けの疑いは取り消さない。
 					$link_options['check_http'] = false;
 					$truncated = true;
 				}
