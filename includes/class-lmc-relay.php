@@ -353,11 +353,16 @@ class LMC_Relay {
 		$status['paused']      = '';
 		update_option( self::OPTION_STATUS, $status, false );
 
+		// 取り次ぎが、このサイトを確かめられない（REST を止めている、Basic認証がある、など）。サイトの側を直すまで
+		// 続くので、形の誤りだけにはせず、これまでどおり、このサーバーで確かめる。
+		if ( 'verify_failed' === $error ) {
+			set_transient( self::cache_key( 'hold' ), array( 'mode' => 'server', 'reason' => $error ), 5 * MINUTE_IN_SECONDS );
+			return 'server';
+		}
+
 		// 取り次ぎへ行かない時間。取り次ぎがすぐ答えた失敗は短く、応答がない失敗は、続いたら数分。
 		if ( in_array( $error, array( 'mac_offline', 'rate_limited', 'queue_full' ), true ) ) {
 			$seconds = 30;
-		} elseif ( 'verify_failed' === $error ) {
-			$seconds = 5 * MINUTE_IN_SECONDS;
 		} else {
 			$seconds = $status['fails'] >= 2 ? 5 * MINUTE_IN_SECONDS : MINUTE_IN_SECONDS;
 		}
@@ -373,7 +378,7 @@ class LMC_Relay {
 			'unreachable'   => '取り次ぎに接続できませんでした。',
 			'bad_response'  => '取り次ぎから、読めない応答が返りました' . ( $http ? '（HTTP ' . (int) $http . '）' : '' ) . '。',
 			'not_allowed'   => 'このサイトは、取り次ぎに登録されていません。',
-			'verify_failed' => '取り次ぎが、このサイトを確かめられませんでした。',
+			'verify_failed' => '取り次ぎが、このサイトを確かめられませんでした。このサーバーで確かめています。',
 			'mac_offline'   => 'WPxAI が動いていません。',
 			'rate_limited'  => '取り次ぎの回数の上限を超えました。',
 			'queue_full'    => '取り次ぎが混み合っています。',
