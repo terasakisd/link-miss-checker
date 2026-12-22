@@ -149,19 +149,19 @@ class LMC_Relay {
 	 * 何にでも ok を返すだけの入口や、送られた値をそのまま返す入口では作れない。
 	 */
 	private static function answer_challenge( $challenge, $site ) {
-		$no = array( 'ok' => false );
+		// why は、取り次ぎの設定画面に出す理由（合言葉を知らない相手に、新しく教えることはない）。
 		if ( ! is_string( $challenge ) || ! preg_match( '/^[a-f0-9]{64}$/', $challenge ) ) {
-			return $no;
+			return array( 'ok' => false, 'why' => 'format' );
 		}
 		// 同じホストの別のサイトの確認には答えない。
 		$name = self::site_name();
 		if ( '' === $name || ! is_string( $site ) || ! hash_equals( $name, $site ) ) {
-			return $no;
+			return array( 'ok' => false, 'why' => 'site' );
 		}
 		$key   = self::challenge_key( $challenge );
 		$saved = get_transient( $key );
 		if ( ! is_string( $saved ) || ! hash_equals( $saved, $challenge ) ) {
-			return $no;
+			return array( 'ok' => false, 'why' => 'challenge' );
 		}
 		delete_transient( $key );
 		return array(
@@ -291,6 +291,7 @@ class LMC_Relay {
 			'fail_at'     => 0,
 			'fail_reason' => '',
 			'fail_http'   => 0,
+			'fail_detail' => '',
 			'fails'       => 0,
 			'paused'      => '',
 			'paused_why'  => '',
@@ -350,6 +351,7 @@ class LMC_Relay {
 		$status['fail_at']     = time();
 		$status['fail_reason'] = $error;
 		$status['fail_http']   = (int) ( $data['http'] ?? 0 );
+		$status['fail_detail'] = mb_substr( sanitize_text_field( (string) ( $data['reason'] ?? '' ) ), 0, 200 );
 		$status['paused']      = '';
 		update_option( self::OPTION_STATUS, $status, false );
 
@@ -373,7 +375,11 @@ class LMC_Relay {
 	/**
 	 * 失敗の理由を、設定画面に出す文にする。
 	 */
-	public static function reason_text( $reason, $http = 0 ) {
+	public static function reason_text( $reason, $http = 0, $detail = '' ) {
+		// 取り次ぎが伝えてきた、確かめられなかった理由（例: 403 が返りました）。
+		if ( 'verify_failed' === $reason && '' !== (string) $detail ) {
+			return '取り次ぎが、このサイトを確かめられませんでした。理由: ' . $detail . '。このサーバーで確かめています。';
+		}
 		$texts = array(
 			'unreachable'   => '取り次ぎに接続できませんでした。',
 			'bad_response'  => '取り次ぎから、読めない応答が返りました' . ( $http ? '（HTTP ' . (int) $http . '）' : '' ) . '。',

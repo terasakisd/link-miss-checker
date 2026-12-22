@@ -197,7 +197,7 @@ class LMC_Settings {
 		}
 		// いちばん新しい出来事が失敗なら、失敗の行を目立たせる。
 		$failing = $status['fail_at'] && (int) $status['fail_at'] >= (int) $status['ok_at'] && '' === $status['paused'];
-		$failure = $status['fail_at'] ? '最後の失敗: ' . wp_date( $format, (int) $status['fail_at'] ) . '（' . LMC_Relay::reason_text( $status['fail_reason'], $status['fail_http'] ) . '）' : '';
+		$failure = $status['fail_at'] ? '最後の失敗: ' . wp_date( $format, (int) $status['fail_at'] ) . '（' . LMC_Relay::reason_text( $status['fail_reason'], $status['fail_http'], $status['fail_detail'] ) . '）' : '';
 		if ( ! $lines && '' === $failure && '' === $told ) {
 			$lines[] = 'まだ使われていません';
 		}
@@ -236,7 +236,7 @@ class LMC_Settings {
 				<div class="notice notice-warning is-dismissible"><p>このサイトは、取り次ぎに登録されていません。このサーバーで確かめます。</p></div>
 			<?php elseif ( 'failed' === $relay_notice ) : ?>
 				<?php $relay_status = LMC_Relay::status(); ?>
-				<div class="notice notice-error is-dismissible"><p><?php echo esc_html( LMC_Relay::reason_text( $relay_status['fail_reason'], $relay_status['fail_http'] ) ); ?></p></div>
+				<div class="notice notice-error is-dismissible"><p><?php echo esc_html( LMC_Relay::reason_text( $relay_status['fail_reason'], $relay_status['fail_http'], $relay_status['fail_detail'] ) ); ?></p></div>
 			<?php endif; ?>
 			<form method="post" action="options.php">
 				<?php settings_fields( 'lmc_settings_group' ); ?>
