@@ -127,10 +127,10 @@ class LMC_Relay {
 	}
 
 	/**
-	 * このサイトの名前（取り次ぎと同じそろえ方: 方式://ホスト[:ポート]/パス。末尾のスラッシュなし）。
+	 * URLの、方式://ホスト[:ポート]（小文字。既定のポートは書かない）。読めなければ空。
 	 */
-	public static function site_name() {
-		$parts = wp_parse_url( home_url() );
+	private static function origin_of( $url ) {
+		$parts = wp_parse_url( $url );
 		if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
 			return '';
 		}
@@ -139,8 +139,18 @@ class LMC_Relay {
 		if ( ( 'https' === $scheme && 443 === $port ) || ( 'http' === $scheme && 80 === $port ) ) {
 			$port = 0;
 		}
-		$path = isset( $parts['path'] ) ? rtrim( $parts['path'], '/' ) : '';
-		return $scheme . '://' . strtolower( $parts['host'] ) . ( $port ? ':' . $port : '' ) . $path;
+		return $scheme . '://' . strtolower( $parts['host'] ) . ( $port ? ':' . $port : '' );
+	}
+
+	/**
+	 * このサイトの名前（取り次ぎと同じそろえ方: 方式://ホスト[:ポート]/パス。末尾のスラッシュなし）。
+	 */
+	public static function site_name() {
+		$origin = self::origin_of( home_url() );
+		if ( '' === $origin ) {
+			return '';
+		}
+		return $origin . rtrim( (string) wp_parse_url( home_url(), PHP_URL_PATH ), '/' );
 	}
 
 	/**
@@ -228,9 +238,18 @@ class LMC_Relay {
 			}
 		}
 		$verify = array( 'rest' => $site . $form );
-		// admin-ajax は、サイトアドレスの直下にあるときだけ（WordPressをサブディレクトリーに置いたサイトでは使えない）。
-		if ( admin_url( 'admin-ajax.php' ) === $home . '/wp-admin/admin-ajax.php' ) {
+		// admin-ajax は、WordPress の本体がある場所。サイトアドレスの直下とは限らない（アドレスは直下、本体は /html など。
+		// そういうサイトでは、直下の REST が、同じホストの別の WordPress に届くことがある）。同じホストのときだけ伝える。
+		$ajax = admin_url( 'admin-ajax.php' );
+		if ( $ajax === $home . '/wp-admin/admin-ajax.php' ) {
 			$verify['ajax'] = $site . '/wp-admin/admin-ajax.php';
+		} else {
+			$origin = preg_match( '#^https?://[^/]+#', $site, $m ) ? $m[0] : '';
+			$path   = (string) wp_parse_url( $ajax, PHP_URL_PATH );
+			$tail   = '/wp-admin/admin-ajax.php';
+			if ( '' !== $origin && self::origin_of( $ajax ) === $origin && substr( $path, -strlen( $tail ) ) === $tail ) {
+				$verify['ajax'] = $origin . $path;
+			}
 		}
 
 		$data = self::request( 'hello', array(
