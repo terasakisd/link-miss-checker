@@ -435,11 +435,13 @@ class LMC_Relay {
 		}
 
 		// 形の誤りは、このサーバーで判定する。アクセス確認が必要なリンクは http_links に分かれて返る。
+		// 除外リストとブラウザ検証リストは使わない（WPxAI は本物のブラウザで確かめるので、すべてのリンクを預ける）。
 		$static = LMC_Checker::check_content( $content, array(
 			'post_id'      => $post_id,
 			'check_http'   => false,
 			'no_prefetch'  => true,
 			'collect_http' => true,
+			'ignore_lists' => true,
 		) );
 
 		$state = array(
@@ -650,6 +652,7 @@ class LMC_Relay {
 			case 'not_found':
 				return array(
 					'code'     => 'http_error',
+					'via'      => 'wpxai',
 					'severity' => LMC_Checker::SEVERITY_ERROR,
 					'message'  => 'リンク先が見つかりません（HTTP ' . ( $status ? $status : 404 ) . '）',
 				);
@@ -657,6 +660,7 @@ class LMC_Relay {
 			case 'server_error':
 				return array(
 					'code'     => 'http_error',
+					'via'      => 'wpxai',
 					'severity' => LMC_Checker::SEVERITY_ERROR,
 					'message'  => 'リンク先がエラーを返しました' . ( $status ? '（HTTP ' . $status . '）' : '' ),
 				);
@@ -668,6 +672,7 @@ class LMC_Relay {
 				}
 				return array(
 					'code'     => 'http_error',
+					'via'      => 'wpxai',
 					'severity' => LMC_Checker::SEVERITY_ERROR,
 					'message'  => 'アクセスできませんでした' . ( '' !== $detail ? ': ' . $detail : '' ),
 				);

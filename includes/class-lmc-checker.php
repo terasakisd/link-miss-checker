@@ -871,6 +871,8 @@ class LMC_Checker {
 	 *                        collect_http を true にすると（check_http => false と一緒に使う）、
 	 *                        アクセス確認が必要なリンクを issues に入れず、http_links に分けて返す
 	 *                        （「WPxAI で確かめる」用。アクセス確認の結果は LMC_Relay が後から合わせる）。
+	 *                        ignore_lists を true にすると、除外リストとブラウザ検証リストを使わない
+	 *                        （どちらも、サーバーからの確認の誤判定を避けるための一覧。WPxAI は本物のブラウザで確かめる）。
 	 * @return array{links: int, issues: array[]} issuesの各要素: url, anchor_text, heading, problems[]
 	 */
 	public static function check_content( $content, $options = array() ) {
@@ -921,7 +923,7 @@ class LMC_Checker {
 		}
 
 		// 除外リストに一致するリンクはチェック対象外。
-		$exclude = LMC_Settings::exclude_patterns();
+		$exclude = empty( $options['ignore_lists'] ) ? LMC_Settings::exclude_patterns() : array();
 		if ( $exclude ) {
 			$links = array_values( array_filter( $links, function ( $link ) use ( $exclude ) {
 				return ! LMC_Extractor::matches_patterns( $link['url'], $exclude );
@@ -934,7 +936,7 @@ class LMC_Checker {
 
 		// ブラウザ検証リストに一致するリンクは、アクセス系チェックをスキップして
 		// URLを記録し、Macの実ブラウザによる週次死活確認に回す（静的チェックは実施）。
-		$browser_patterns = LMC_Settings::browser_check_patterns();
+		$browser_patterns = empty( $options['ignore_lists'] ) ? LMC_Settings::browser_check_patterns() : array();
 		$browser_links    = array();
 		if ( $browser_patterns ) {
 			foreach ( $links as $i => $link ) {

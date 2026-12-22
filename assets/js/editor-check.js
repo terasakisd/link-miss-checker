@@ -108,8 +108,9 @@
 			} ).join( '' );
 
 			// アクセス系エラー（bot対策の偽エラーの可能性があるもの）には報告ボタンを付ける。
+			// WPxAI が本物のブラウザで確かめた結果（via が wpxai）には付けない（ブラウザ検証リストを使わないため）。
 			var hasAccessError = issue.problems.some( function ( p ) {
-				return 'http_error' === p.code;
+				return 'http_error' === p.code && 'wpxai' !== p.via;
 			} );
 
 			return '<div class="lmc-issue ' + ( isError ? 'lmc-sev-error' : 'lmc-sev-warning' ) + '">' +

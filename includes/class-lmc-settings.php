@@ -276,12 +276,12 @@ class LMC_Settings {
 						<div class="lmc-field lmc-field-block">
 							<span class="lmc-field-label">ブラウザ検証リスト</span>
 							<textarea name="<?php echo esc_attr( $k ); ?>[browser_check_patterns]" rows="3" placeholder="example.com"><?php echo esc_textarea( $s['browser_check_patterns'] ); ?></textarea>
-							<span class="lmc-hint">bot対策でサーバーから判定できないドメイン。アクセス系チェックはスキップし、Macの実ブラウザが毎週月曜に死活確認します。エラー画面の「アクセスできるのにエラーになる」ボタンからも追加されます</span>
+							<span class="lmc-hint">bot対策でサーバーから判定できないドメイン。アクセス系チェックはスキップし、Macの実ブラウザが毎週月曜に死活確認します。エラー画面の「アクセスできるのにエラーになる」ボタンからも追加されます。「WPxAI で確かめる」のときは、更新前チェックでは使いません。</span>
 						</div>
 						<div class="lmc-field lmc-field-block">
 							<span class="lmc-field-label">除外リスト</span>
 							<textarea name="<?php echo esc_attr( $k ); ?>[exclude_patterns]" rows="4" placeholder="example.com&#10;/campaign/"><?php echo esc_textarea( $s['exclude_patterns'] ); ?></textarea>
-							<span class="lmc-hint">ここに書いたリンクはチェックしません。1行1つ。example.com = ドメイン一致 ／ /path/ = URL部分一致。bot対策で403警告が出続けるサイトなどに</span>
+							<span class="lmc-hint">ここに書いたリンクはチェックしません。1行1つ。example.com = ドメイン一致 ／ /path/ = URL部分一致。bot対策で403警告が出続けるサイトなどに。「WPxAI で確かめる」のときは、更新前チェックでは使いません。</span>
 						</div>
 					</section>
 
