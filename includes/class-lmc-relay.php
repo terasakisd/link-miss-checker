@@ -10,7 +10,8 @@
  *  2. アクセス確認が必要なURLを取り次ぎに預け、エディタが数秒おきに結果を取りに来る（1回のリクエストを長く握らない）
  *  3. はっきり開けないリンク（404・ドメインなし・証明書の問題等）はエラー、「終了の可能性」は警告
  *  4. 上限（WAIT_LIMIT秒）までに決まらなかったリンクは、何も出さずに通す
- *  5. 取り次ぎが使えないときは、形の誤りだけを検査して保存を通す（全サイトの保存を止めない）
+ *  5. 取り次ぎや WPxAI が使えないときは、これまでどおり、このサーバーで確かめる（1.30 までと同じ動きに戻る。
+ *     取り次ぎに届かないサイトや、取り次ぎが止まっている間も、アクセス確認が抜けない）
  *
  * 取り次ぎは「確認の受け付け」を止められる。その指示（このサーバーで確かめる／形の誤りだけ）は
  * 返事に入ってくるので、短い時間だけ覚えて従う（毎回の保存で取り次ぎを待たない）。
@@ -374,21 +375,19 @@ class LMC_Relay {
 		$status['paused']      = '';
 		update_option( self::OPTION_STATUS, $status, false );
 
-		// 取り次ぎが、このサイトを確かめられない（REST を止めている、Basic認証がある、など）。サイトの側を直すまで
-		// 続くので、形の誤りだけにはせず、これまでどおり、このサーバーで確かめる。
-		if ( 'verify_failed' === $error ) {
-			set_transient( self::cache_key( 'hold' ), array( 'mode' => 'server', 'reason' => $error ), 5 * MINUTE_IN_SECONDS );
-			return 'server';
-		}
-
-		// 取り次ぎへ行かない時間。取り次ぎがすぐ答えた失敗は短く、応答がない失敗は、続いたら数分。
+		// 取り次ぎや WPxAI が使えない間は、形の誤りだけにはせず、これまでどおり、このサーバーで確かめる
+		// （取り次ぎに届かないサイトや、取り次ぎが止まっている間も、アクセス確認が抜けないように）。
+		// 取り次ぎへ行かない時間: 取り次ぎがすぐ答えた失敗は短く。このサイトを確かめられない失敗は、サイトの側を
+		// 直すまで続くので長く。応答がない失敗は、続いたら数分。
 		if ( in_array( $error, array( 'mac_offline', 'rate_limited', 'queue_full' ), true ) ) {
 			$seconds = 30;
+		} elseif ( 'verify_failed' === $error ) {
+			$seconds = 5 * MINUTE_IN_SECONDS;
 		} else {
 			$seconds = $status['fails'] >= 2 ? 5 * MINUTE_IN_SECONDS : MINUTE_IN_SECONDS;
 		}
-		set_transient( self::cache_key( 'hold' ), array( 'mode' => 'static', 'reason' => $error ), $seconds );
-		return 'static';
+		set_transient( self::cache_key( 'hold' ), array( 'mode' => 'server', 'reason' => $error ), $seconds );
+		return 'server';
 	}
 
 	/**
@@ -403,14 +402,16 @@ class LMC_Relay {
 			'unreachable'   => '取り次ぎに接続できませんでした。',
 			'bad_response'  => '取り次ぎから、読めない応答が返りました' . ( $http ? '（HTTP ' . (int) $http . '）' : '' ) . '。',
 			'not_allowed'   => 'このサイトは、取り次ぎに登録されていません。',
-			'verify_failed' => '取り次ぎが、このサイトを確かめられませんでした。このサーバーで確かめています。',
+			'verify_failed' => '取り次ぎが、このサイトを確かめられませんでした。',
 			'mac_offline'   => 'WPxAI が動いていません。',
 			'rate_limited'  => '取り次ぎの回数の上限を超えました。',
 			'queue_full'    => '取り次ぎが混み合っています。',
 			'bad_token'     => '取り次ぎの札が無効でした。',
 			'lost'          => '取り次ぎから結果を取れませんでした。',
 		);
-		return isset( $texts[ $reason ] ) ? $texts[ $reason ] : '取り次ぎを使えませんでした（' . $reason . '）。';
+		$text = isset( $texts[ $reason ] ) ? $texts[ $reason ] : '取り次ぎを使えませんでした（' . $reason . '）。';
+		// 使えない間は、このサーバーで確かめる（note_failure）。
+		return $text . 'このサーバーで確かめています。';
 	}
 
 	/* ---------- エディタの更新前チェック ---------- */
@@ -464,7 +465,8 @@ class LMC_Relay {
 		// 取り次ぎのサーバーのWAFが攻撃とみなして断ることがある。
 		$data = self::call( 'checks', array( 'urls_b64' => base64_encode( wp_json_encode( $urls ) ) ) );
 		if ( empty( $data['ok'] ) || empty( $data['id'] ) ) {
-			// 取り次ぎが「各サイトのサーバーで確かめる」と指示していれば従う。それ以外は形の誤りだけで通す。
+			// 取り次ぎが使えないとき、「各サイトのサーバーで確かめる」と指示されたときは、このサーバーで確かめる（null）。
+			// 「形の誤りだけ」と指示されたときだけ、形の誤りだけで通す。
 			return ( 'server' === self::note_failure( $data ) ) ? null : self::finish( $state );
 		}
 		self::note_ok();
